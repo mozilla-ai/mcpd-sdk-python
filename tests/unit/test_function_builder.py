@@ -149,6 +149,15 @@ class TestFunctionBuilder:
         assert func1._server_name == func2._server_name == "test_server"
         assert func1._tool_name == func2._tool_name == "test_tool"
 
+    def test_cache_tells_apart_pairs_whose_joined_names_match(self, function_builder):
+        shape = {"description": "A test tool", "inputSchema": {"type": "object", "properties": {}, "required": []}}
+
+        first = function_builder.create_function_from_schema({"name": "b__c", **shape}, "a")
+        second = function_builder.create_function_from_schema({"name": "c", **shape}, "a__b")
+
+        assert (first._server_name, first._tool_name) == ("a", "b__c")
+        assert (second._server_name, second._tool_name) == ("a__b", "c")
+
     def test_create_annotations_basic_types(self, function_builder):
         schema = {
             "inputSchema": {

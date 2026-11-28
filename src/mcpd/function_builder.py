@@ -79,7 +79,7 @@ class FunctionBuilder:
                    the generated functions via _perform_call().
         """
         self._client = client
-        self._function_cache: dict[str, _ToolFunction] = {}
+        self._function_cache: dict[tuple[str, str], _ToolFunction] = {}
 
     def _safe_name(self, name: str) -> str:
         """Convert a string into a safe Python identifier.
@@ -195,17 +195,19 @@ class FunctionBuilder:
         Note:
             The generated function includes validation logic that checks for required
             parameters at runtime and builds a parameters dictionary for the API call.
-            The function is cached using a key of "{server_name}{TOOL_SEPARATOR}{tool_name}".
+            What the schema describes is cached against the server and tool name pair.
         """
         if not isinstance(schema, dict):
             raise ValidationError("Tool definition is not an object")
 
-        cache_key = f"{server_name}{TOOL_SEPARATOR}{schema.get('name', '')}"
+        # The definition is checked before the cache is read, because the tool name
+        # is part of the cache key and a malformed name cannot be used as one.
+        self._validate_schema(schema)
+
+        cache_key = (server_name, schema["name"])
 
         if cache_key in self._function_cache:
             return self._build_function(self._function_cache[cache_key])
-
-        self._validate_schema(schema)
 
         try:
             annotations = self._create_annotations(schema)
@@ -220,7 +222,7 @@ class FunctionBuilder:
         except McpdError:
             raise
         except Exception as e:
-            raise ToolBuildError(f"Tool {cache_key!r} cannot be built") from e
+            raise ToolBuildError(f"Tool {schema['name']!r} on server {server_name!r} cannot be built") from e
 
         self._function_cache[cache_key] = tool
 
