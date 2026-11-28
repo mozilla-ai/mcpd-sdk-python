@@ -82,64 +82,56 @@ class FunctionBuilder:
         self._function_cache: dict[tuple[str, str], _ToolFunction] = {}
 
     def _safe_name(self, name: str) -> str:
-        """Convert a string into a safe Python identifier.
-
-        This method sanitizes arbitrary strings (like server names or tool names) to create
-        valid Python identifiers that can be used as function names or variable names.
-        It replaces non-word characters and handles edge cases like leading digits.
+        """Convert a string into a name that a function-calling API accepts.
 
         Args:
-            name: The string to convert into a safe identifier. Can contain any characters.
+            name: The string to convert. Can contain any characters.
 
         Returns:
-            A string that is a valid Python identifier:
-            - Contains only letters, digits, and underscores
-            - Does not start with a digit
-            - Non-word characters are replaced with underscores
+            A string containing only letters, digits, underscores and hyphens.
+
+        NOTE: The result is not necessarily a valid Python identifier, because a hyphen
+        is kept to stop distinct tool names collapsing onto one name.
 
         Example:
             >>> builder._safe_name("my-server")
+            'my-server'
+            >>> builder._safe_name("my.server")
             'my_server'
-            >>> builder._safe_name("123tool")
-            '_123tool'
             >>> builder._safe_name("special@chars!")
             'special_chars_'
             >>> builder._safe_name("valid_name")
             'valid_name'
         """
-        return re.sub(r"\W|^(?=\d)", "_", name)  # replace non‑word chars, leading digit
+        return re.sub(r"[^0-9A-Za-z_-]", "_", name)
 
     def _function_name(self, server_name: str, schema_name: str) -> str:
-        """Generate a unique function name from server and tool names.
-
-        This method creates a qualified function name by combining the server name
-        and tool name with TOOL_SEPARATOR. Both names are sanitized using _safe_name()
-        to ensure the result is a valid Python identifier.
-
-        The separator helps distinguish the server and tool components while maintaining
-        uniqueness across the entire function namespace.
+        """Generate a qualified function name from server and tool names.
 
         Args:
             server_name: The name of the MCP server hosting the tool.
             schema_name: The name of the tool from the schema definition.
 
         Returns:
-            A qualified function name in the format "{safe_server}{TOOL_SEPARATOR}{safe_tool}".
-            The result is guaranteed to be a valid Python identifier.
+            A name in the format "{safe_server}{TOOL_SEPARATOR}{safe_tool}", beginning
+            with a letter or an underscore.
+
+        NOTE: The mapping is not injective. Two distinct tools can produce one name, and
+        the separator in the result does not reliably mark the boundary between the two
+        names, because either name may contain it.
 
         Example:
             >>> builder._function_name("time-server", "get_current_time")
-            'time_server__get_current_time'
+            'time-server__get_current_time'
             >>> builder._function_name("my@server", "tool-123")
-            'my_server__tool_123'
-            >>> builder._function_name("simple", "tool")
-            'simple__tool'
-
-        Note:
-            This naming convention allows the generated function to be introspected
-            to determine its originating server and tool names by splitting on TOOL_SEPARATOR.
+            'my_server__tool-123'
+            >>> builder._function_name("123server", "tool")
+            '_123server__tool'
         """
-        return f"{self._safe_name(server_name)}{TOOL_SEPARATOR}{self._safe_name(schema_name)}"
+        qualified = f"{self._safe_name(server_name)}{TOOL_SEPARATOR}{self._safe_name(schema_name)}"
+
+        # A function-calling API requires a letter or an underscore first.
+        return qualified if re.match(r"[A-Za-z_]", qualified) else f"_{qualified}"
 
     def create_function_from_schema(self, schema: dict[str, Any], server_name: str) -> Callable[..., Any]:
         """Create a callable Python function from an MCP tool's JSON Schema definition.
