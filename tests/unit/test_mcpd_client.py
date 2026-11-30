@@ -1665,6 +1665,29 @@ class TestAgentToolsAmbiguousNames:
     @patch.object(McpdClient, "servers")
     @patch.object(McpdClient, "tools")
     @patch.object(McpdClient, "server_health")
+    def test_a_second_call_served_from_the_cache_is_refused_too(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools()
+
+        fetches_after_first_call = mock_tools.call_count
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools()
+
+        # No further fetch proves the cached schemas answered the second call.
+        assert mock_tools.call_count == fetches_after_first_call
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
     def test_the_leading_character_guard_cannot_hide_a_clash(
         self, mock_health, mock_tools, mock_servers, client, tools_side_effect
     ):
