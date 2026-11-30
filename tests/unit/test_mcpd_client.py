@@ -1612,6 +1612,17 @@ class TestAgentToolsAmbiguousNames:
             "inputSchema": {"type": "object", "properties": {}, "required": []},
         }
 
+    @staticmethod
+    def _assert_one_function_name(client, *tools: tuple[str, str]) -> None:
+        """Assert the given tools share one generated name.
+
+        A test whose outcome holds whether or not the tools collide proves nothing
+        about the refusal, so it states the collision it relies on.
+        """
+        generated = {client._function_builder._function_name(server, tool) for server, tool in tools}
+
+        assert len(generated) == 1, f"these tools no longer share one function name: {sorted(generated)}"
+
     @patch.object(McpdClient, "servers")
     @patch.object(McpdClient, "tools")
     @patch.object(McpdClient, "server_health")
@@ -1643,6 +1654,7 @@ class TestAgentToolsAmbiguousNames:
             {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
         )
         mock_health.return_value = {"acme": {"status": "ok"}}
+        self._assert_one_function_name(client, ("acme", "user.profile"), ("acme", "user_profile"))
 
         result = client.agent_tools(tools=["user_profile"])
 
