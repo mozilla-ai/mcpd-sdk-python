@@ -29,6 +29,7 @@ from .exceptions import (
     ServerNotFoundError,
     ServerUnhealthyError,
     TimeoutError,
+    ToolBuildError,
     ToolExecutionError,
     ValidationError,
 )
@@ -482,7 +483,8 @@ class McpdClient:
             TimeoutError: If requests to the daemon time out.
             AuthenticationError: If API key authentication fails.
             ToolBuildError: If a tool function cannot be built for a reason its
-                      definition does not account for.
+                      definition does not account for, or if two distinct tools in the
+                      result produce one function name.
             McpdError: If unable to retrieve server health status. Servers whose tool
                       schemas cannot be retrieved are ignored, as is a tool definition
                       that does not match its contract.
@@ -540,8 +542,11 @@ class McpdClient:
             self.clear_agent_tools_cache()
 
         all_tools = self._agent_tools(servers)
+        agent_functions = self._filter_agent_tools(all_tools, servers, tools)
 
-        return self._filter_agent_tools(all_tools, servers, tools)
+        self._reject_ambiguous_names(agent_functions)
+
+        return agent_functions
 
     def _agent_tools(self, servers: list[str] | None = None) -> list[_AgentFunction]:
         """Get or build agent tool functions for the requested healthy servers.
@@ -715,6 +720,34 @@ class McpdClient:
             result = [func for func in result if self._matches_tool_filter(func, tools)]
 
         return result
+
+    def _reject_ambiguous_names(self, functions: list[_AgentFunction]) -> None:
+        """Check that no two distinct tools in a result produce one function name.
+
+        Args:
+            functions: The generated functions about to be returned.
+
+        Raises:
+            ToolBuildError: If two distinct tools produce one function name.
+
+        NOTE: This runs on the filtered result, so a filter that selects one of two
+        ambiguous tools resolves the ambiguity.
+
+        NOTE: A server that lists one tool twice is tolerated, because both entries
+        name the same tool and the caller cannot correct the listing.
+        """
+        owners: dict[str, tuple[str, str]] = {}
+
+        for func in functions:
+            tool = (func._server_name, func._tool_name)
+            owner = owners.setdefault(func.__name__, tool)
+
+            if owner != tool:
+                raise ToolBuildError(
+                    f"Tool {owner[1]!r} on server {owner[0]!r} and tool {tool[1]!r} on server "
+                    f"{tool[0]!r} both produce the function name {func.__name__!r}. Filtering on "
+                    f"that function name selects both, so filter by one raw tool name or by one server."
+                )
 
     def has_tool(self, server_name: str, tool_name: str) -> bool:
         """Check if a specific tool exists on a given server.

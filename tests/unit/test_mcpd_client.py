@@ -313,7 +313,9 @@ class TestMcpdClient:
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
             mock_func1 = Mock()
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
+            mock_func2.__name__ = "server2__tool2"
             mock_create.side_effect = [mock_func1, mock_func2]
 
             result = client.agent_tools()
@@ -345,9 +347,11 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
             mock_func2._server_name = "server2"
             mock_func2._tool_name = "tool2"
+            mock_func2.__name__ = "server2__tool2"
             mock_create.side_effect = [mock_func1, mock_func2]
 
             result = client.agent_tools(servers=["server1"])
@@ -382,12 +386,15 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
             mock_func2._server_name = "server2"
             mock_func2._tool_name = "tool2"
+            mock_func2.__name__ = "server2__tool2"
             mock_func3 = Mock()
             mock_func3._server_name = "server3"
             mock_func3._tool_name = "tool3"
+            mock_func3.__name__ = "server3__tool3"
             mock_create.side_effect = [mock_func1, mock_func2, mock_func3]
 
             result = client.agent_tools(servers=["server1", "server2"])
@@ -417,6 +424,7 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_create.return_value = mock_func1
 
             result = client.agent_tools(servers=["nonexistent"])
@@ -446,6 +454,7 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_create.return_value = mock_func1
 
             result = client.agent_tools(servers=[])
@@ -476,7 +485,9 @@ class TestMcpdClient:
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
             mock_func1 = Mock()
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
+            mock_func2.__name__ = "server2__tool2"
             mock_create.side_effect = [mock_func1, mock_func2]
 
             result = client.agent_tools()
@@ -506,6 +517,7 @@ class TestMcpdClient:
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
             mock_func = Mock()
+            mock_func.__name__ = "healthy_server__tool1"
             mock_create.return_value = mock_func
 
             result = client.agent_tools()
@@ -566,9 +578,11 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_func3 = Mock()
             mock_func3._server_name = "server3"
             mock_func3._tool_name = "tool3"
+            mock_func3.__name__ = "server3__tool3"
             mock_create.side_effect = [mock_func1, mock_func3]
 
             # Request server1 and server2, but server2 is unhealthy.
@@ -1277,6 +1291,7 @@ class TestLogger:
             mock_func = Mock()
             mock_func._server_name = "server1"
             mock_func._tool_name = "tool1"
+            mock_func.__name__ = "server1__tool1"
             mock_create.return_value = mock_func
 
             result = client.agent_tools()
@@ -1310,7 +1325,7 @@ class TestAgentToolsIsolation:
         mock_health.return_value = {"plain": {"status": "ok"}, "dictionary": {"status": "ok"}}
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
-            mock_create.return_value = Mock(_server_name="plain", _tool_name="tool1")
+            mock_create.return_value = Mock(_server_name="plain", _tool_name="tool1", **{"__name__": "plain__tool1"})
 
             client.agent_tools(servers=["plain"])
 
@@ -1584,3 +1599,78 @@ class TestAgentToolsCacheCoherence:
                 stack.enter_context(p)
 
             assert client.agent_tools()[0] is not client.agent_tools()[0]
+
+
+class TestAgentToolsAmbiguousNames:
+    """Two distinct tools must never reach an agent under one function name."""
+
+    @staticmethod
+    def _schema(name: str) -> dict:
+        return {
+            "name": name,
+            "description": "A test tool",
+            "inputSchema": {"type": "object", "properties": {}, "required": []},
+        }
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_two_tools_that_name_one_function_are_refused(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError) as excinfo:
+            client.agent_tools()
+
+        message = str(excinfo.value)
+        assert "user.profile" in message
+        assert "user_profile" in message
+        assert "acme__user_profile" in message
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_raw_tool_name_filter_resolves_the_clash(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        result = client.agent_tools(tools=["user_profile"])
+
+        assert [func._tool_name for func in result] == ["user_profile"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_server_that_lists_one_tool_twice_is_tolerated(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect({"acme": [self._schema("get_time"), self._schema("get_time")]})
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        result = client.agent_tools()
+
+        assert [func._tool_name for func in result] == ["get_time", "get_time"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_the_leading_character_guard_cannot_hide_a_clash(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["2x", "_2x"]
+        mock_tools.side_effect = tools_side_effect({"2x": [self._schema("t")], "_2x": [self._schema("t")]})
+        mock_health.return_value = {"2x": {"status": "ok"}, "_2x": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError, match="_2x__t"):
+            client.agent_tools()
