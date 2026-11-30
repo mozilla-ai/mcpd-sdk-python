@@ -1663,6 +1663,22 @@ class TestAgentToolsAmbiguousNames:
     @patch.object(McpdClient, "servers")
     @patch.object(McpdClient, "tools")
     @patch.object(McpdClient, "server_health")
+    def test_only_a_server_filter_resolves_a_clash_between_two_servers(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["2x", "_2x"]
+        mock_tools.side_effect = tools_side_effect({"2x": [self._schema("t")], "_2x": [self._schema("t")]})
+        mock_health.return_value = {"2x": {"status": "ok"}, "_2x": {"status": "ok"}}
+        self._assert_one_function_name(client, ("2x", "t"), ("_2x", "t"))
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools(tools=["t"])
+
+        assert [func._server_name for func in client.agent_tools(servers=["2x"])] == ["2x"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
     def test_a_server_that_lists_one_tool_twice_is_tolerated(
         self, mock_health, mock_tools, mock_servers, client, tools_side_effect
     ):

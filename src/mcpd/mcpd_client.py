@@ -746,7 +746,8 @@ class McpdClient:
                 raise ToolBuildError(
                     f"Tool {owner[1]!r} on server {owner[0]!r} and tool {tool[1]!r} on server "
                     f"{tool[0]!r} both produce the function name {func.__name__!r}. Filtering on "
-                    f"that function name selects both, so filter by one raw tool name or by one server."
+                    f"that function name selects both. Keep only one of the two: filter by raw tool "
+                    f"name where the tool names differ, or by server where the servers differ."
                 )
 
     def has_tool(self, server_name: str, tool_name: str) -> bool:
