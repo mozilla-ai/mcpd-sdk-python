@@ -51,6 +51,12 @@ class TestFunctionBuilder:
         assert function_builder._function_name("-server", "tool") == "_-server__tool"
         assert function_builder._function_name("server", "123tool") == "server__123tool"
 
+    def test_function_name_is_not_shortened_for_a_function_calling_api(self, function_builder):
+        # The MCP specification allows a tool name of up to 128 characters.
+        tool_name = "t" * 128
+
+        assert function_builder._function_name("server", tool_name) == f"server__{tool_name}"
+
     def test_create_function_from_schema_basic(self, function_builder):
         schema = {
             "name": "test_tool",

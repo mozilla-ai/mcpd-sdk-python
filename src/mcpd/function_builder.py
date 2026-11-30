@@ -120,6 +120,9 @@ class FunctionBuilder:
         the separator in the result does not reliably mark the boundary between the two
         names, because either name may contain it.
 
+        NOTE: The result is not shortened. A long server name and tool name can produce a
+        name that a function-calling API rejects as too long.
+
         Example:
             >>> builder._function_name("time-server", "get_current_time")
             'time-server__get_current_time'
