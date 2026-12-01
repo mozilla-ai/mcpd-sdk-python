@@ -1242,69 +1242,6 @@ class TestLogger:
         assert len(custom_logger.warnings) == 1
         assert "Skipping unhealthy server 'server2' with status 'timeout'" in custom_logger.warnings[0]
 
-    @patch.object(McpdClient, "servers")
-    @patch.object(McpdClient, "tools")
-    @patch.object(McpdClient, "server_health")
-    def test_agent_tools_logs_tool_fetch_error(self, mock_health, mock_tools, mock_servers, monkeypatch):
-        """Test that _agent_tools logs warning when tool fetch fails."""
-        monkeypatch.setenv("MCPD_LOG_LEVEL", "warn")
-
-        class CustomLogger:
-            def __init__(self):
-                self.warnings = []
-
-            def trace(self, msg: str, *args: object) -> None:
-                pass
-
-            def debug(self, msg: str, *args: object) -> None:
-                pass
-
-            def info(self, msg: str, *args: object) -> None:
-                pass
-
-            def warn(self, msg: str, *args: object) -> None:
-                self.warnings.append(msg % args)
-
-            def error(self, msg: str, *args: object) -> None:
-                pass
-
-        custom_logger = CustomLogger()
-        client = McpdClient(api_endpoint="http://localhost:8090", logger=custom_logger)
-
-        mock_servers.return_value = ["server1", "server2"]
-        mock_health.return_value = {
-            "server1": {"status": "ok"},
-            "server2": {"status": "ok"},
-        }
-
-        # server1 succeeds, server2 fails during tool fetch.
-        def tools_side_effect(server_name=None):
-            if server_name == "server1":
-                return [{"name": "tool1", "description": "Tool 1"}]
-            elif server_name == "server2":
-                raise McpdError("Connection failed")
-            return []
-
-        mock_tools.side_effect = tools_side_effect
-
-        with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
-            mock_func = Mock()
-            mock_func._server_name = "server1"
-            mock_func._tool_name = "tool1"
-            mock_func.__name__ = "server1__tool1"
-            mock_create.return_value = mock_func
-
-            result = client.agent_tools()
-
-            # Should only return tool from server1.
-            assert len(result) == 1
-            assert result[0]._server_name == "server1"
-
-            # Should log warning for server2 tool fetch failure.
-            assert len(custom_logger.warnings) == 1
-            assert "Server 'server2' became unavailable or unhealthy during tool fetch" in custom_logger.warnings[0]
-            assert "Connection failed" in custom_logger.warnings[0]
-
 
 class TestAgentToolsIsolation:
     """One server's tool definitions must not affect another server's tools."""
@@ -1395,6 +1332,32 @@ class TestAgentToolsResilience:
         result = client.agent_tools()
 
         assert [func._tool_name for func in result] == ["good_tool"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_healthy_server_that_cannot_list_its_tools_stops_the_call(
+        self, mock_health, mock_tools, mock_servers, client
+    ):
+        mock_servers.return_value = ["broken", "working"]
+        mock_health.return_value = {"broken": {"status": "ok"}, "working": {"status": "ok"}}
+
+        def tools(server_name=None):
+            if server_name == "broken":
+                raise McpdError("The daemon could not reach the server")
+
+            return [
+                {
+                    "name": "good_tool",
+                    "description": "A usable tool",
+                    "inputSchema": {"type": "object", "properties": {}, "required": []},
+                }
+            ]
+
+        mock_tools.side_effect = tools
+
+        with pytest.raises(McpdError):
+            client.agent_tools()
 
     @pytest.mark.parametrize(
         "input_schema",

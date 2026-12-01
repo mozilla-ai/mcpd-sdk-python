@@ -169,7 +169,7 @@ client = McpdClient(api_endpoint="http://localhost:8090", api_key="optional-key"
 
 * `client.tools(server_name: str) -> list[dict]` - Returns the tool schema definitions for only the specified server.
 
-* `client.agent_tools(servers: list[str] | None = None, tools: list[str] | None = None, *, refresh_cache: bool = False) -> list[Callable]` - Returns a list of self-contained, callable functions suitable for agentic frameworks. By default, filters to healthy servers only. Use `servers` to filter by server names, `tools` to filter by tool names (supports both raw names like `'add'` and prefixed names like `'time__get_current_time'`), or `refresh_cache=True` to force regeneration of cached functions. A qualified name keeps the hyphens of the server and tool names and maps every other character a function-calling API rejects to an underscore, so tool `user-profile` on server `acme` is `acme__user-profile`. If two tools in the result produce one qualified name, `agent_tools()` raises `ToolBuildError` rather than hand an agent two functions it cannot tell apart; to resolve it, filter so that only one of the two remains, by raw tool name where the tool names differ or by server where the servers differ. One of those always applies, because a refused pair differs in the tool name, the server, or both. A qualified name is not shortened, so a long pair of names can exceed the length a particular function-calling API accepts. Functions are cached - subsequent calls return cached functions immediately without refetching schemas.
+* `client.agent_tools(servers: list[str] | None = None, tools: list[str] | None = None, *, refresh_cache: bool = False) -> list[Callable]` - Returns a list of self-contained, callable functions suitable for agentic frameworks. By default, filters to healthy servers only. A server reported as healthy that then fails to list its tools raises rather than drop out of the result, so a short collection never passes for a complete one. Use `servers` to filter by server names, `tools` to filter by tool names (supports both raw names like `'add'` and prefixed names like `'time__get_current_time'`), or `refresh_cache=True` to force regeneration of cached functions. A qualified name keeps the hyphens of the server and tool names and maps every other character a function-calling API rejects to an underscore, so tool `user-profile` on server `acme` is `acme__user-profile`. If two tools in the result produce one qualified name, `agent_tools()` raises `ToolBuildError` rather than hand an agent two functions it cannot tell apart; to resolve it, filter so that only one of the two remains, by raw tool name where the tool names differ or by server where the servers differ. One of those always applies, because a refused pair differs in the tool name, the server, or both. A qualified name is not shortened, so a long pair of names can exceed the length a particular function-calling API accepts. Functions are cached - subsequent calls return cached functions immediately without refetching schemas.
 
 * `client.clear_agent_tools_cache()` - Clears cached generated callable functions. Call this to force regeneration when tool schemas have changed.
 
@@ -219,7 +219,7 @@ client = McpdClient(api_endpoint="http://localhost:8090")
 # For example, the SDK will log warnings for:
 # - Non-existent servers when calling agent_tools()
 # - Unhealthy servers when calling agent_tools()
-# - Servers that become unavailable during tool fetching
+# - Tool definitions that do not match their contract
 ```
 
 ### Custom Logger

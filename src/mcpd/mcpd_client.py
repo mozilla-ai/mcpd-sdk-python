@@ -485,9 +485,9 @@ class McpdClient:
             ToolBuildError: If a tool function cannot be built for a reason its
                       definition does not account for, or if two distinct tools in the
                       result produce one function name.
-            McpdError: If unable to retrieve server health status. Servers whose tool
-                      schemas cannot be retrieved are ignored, as is a tool definition
-                      that does not match its contract.
+            McpdError: If unable to retrieve server health status, or if a server
+                      reported as healthy then fails to list its tools. A tool
+                      definition that does not match its contract is ignored.
 
         Examples:
             >>> from any_agent import AnyAgent, AgentConfig
@@ -571,9 +571,12 @@ class McpdClient:
         NOTE: A tool definition is only ever read for a server named in `servers`,
         so one server's definitions cannot affect another server's tools.
 
+        NOTE: A server reported as healthy that then fails to list its tools stops the
+        call, because a caller cannot tell a shorter collection from a complete one.
+
         Note:
-            Servers whose tool schemas cannot be retrieved are ignored, as are tools
-            that cannot be built. When logging is enabled a warning is logged for each.
+            A tool that cannot be built is skipped. When logging is enabled a warning is
+            logged for it.
         """
         # Only an unfiltered call can be answered from the cache alone, because a filtered
         # call must re-read health to decide which of the named servers to include.
@@ -593,14 +596,7 @@ class McpdClient:
             if server_name in self._server_tool_schemas:
                 continue
 
-            try:
-                tool_schemas = self.tools(server_name=server_name)
-            except (ConnectionError, TimeoutError, AuthenticationError, ServerNotFoundError, McpdError) as e:
-                # These servers were reported as healthy, so failures for schemas would be unexpected.
-                self._logger.warn("Server '%s' became unavailable or unhealthy during tool fetch: %s", server_name, e)
-                continue
-
-            self._server_tool_schemas[server_name] = tool_schemas
+            self._server_tool_schemas[server_name] = self.tools(server_name=server_name)
 
         return self._build_tools(healthy_servers)
 
