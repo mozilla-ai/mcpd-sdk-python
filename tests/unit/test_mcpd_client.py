@@ -1694,7 +1694,7 @@ class TestAgentToolsAmbiguousNames:
     @patch.object(McpdClient, "servers")
     @patch.object(McpdClient, "tools")
     @patch.object(McpdClient, "server_health")
-    def test_a_server_that_lists_one_tool_twice_is_tolerated(
+    def test_a_server_that_lists_one_tool_twice_yields_one_function(
         self, mock_health, mock_tools, mock_servers, client, tools_side_effect
     ):
         mock_servers.return_value = ["acme"]
@@ -1703,7 +1703,7 @@ class TestAgentToolsAmbiguousNames:
 
         result = client.agent_tools()
 
-        assert [func._tool_name for func in result] == ["get_time", "get_time"]
+        assert [func._tool_name for func in result] == ["get_time"]
 
     @patch.object(McpdClient, "servers")
     @patch.object(McpdClient, "tools")

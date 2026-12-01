@@ -611,26 +611,41 @@ class McpdClient:
             server_names: Names of the servers whose tools to build.
 
         Returns:
-            A new callable per usable tool, in the order the servers are named.
+            A new callable per distinct usable tool, in the order the servers are named.
 
         Raises:
             ToolBuildError: If a tool function cannot be built for a reason its
                 definition does not account for.
+
+        NOTE: A server that lists one tool more than once yields one callable. Two
+        callables with one name can make a function-calling API reject the whole request.
 
         Note:
             A tool definition that does not match its contract is skipped. When logging
             is enabled a warning is logged for it.
         """
         tools: list[_AgentFunction] = []
+        built: set[tuple[str, str]] = set()
+
         for server_name in server_names:
             for schema in self._server_tool_schemas.get(server_name, []):
                 tool_name = schema.get("name") if isinstance(schema, dict) else None
                 try:
-                    tools.append(self._function_builder.create_function_from_schema(schema, server_name))
+                    func = self._function_builder.create_function_from_schema(schema, server_name)
                 except ValidationError as e:
                     # One rejected definition must not remove every other tool. Any other
                     # failure is not caused by the definition, so it is not skipped.
                     self._logger.warn("Skipping unusable tool %r on server '%s': %r", tool_name, server_name, e)
+                    continue
+
+                # The pair is read from the built function, because a definition that
+                # names itself with something other than text cannot be a key.
+                pair = (func._server_name, func._tool_name)
+                if pair in built:
+                    continue
+
+                built.add(pair)
+                tools.append(func)
 
         return tools
 
