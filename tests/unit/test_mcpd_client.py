@@ -313,7 +313,9 @@ class TestMcpdClient:
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
             mock_func1 = Mock()
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
+            mock_func2.__name__ = "server2__tool2"
             mock_create.side_effect = [mock_func1, mock_func2]
 
             result = client.agent_tools()
@@ -345,9 +347,11 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
             mock_func2._server_name = "server2"
             mock_func2._tool_name = "tool2"
+            mock_func2.__name__ = "server2__tool2"
             mock_create.side_effect = [mock_func1, mock_func2]
 
             result = client.agent_tools(servers=["server1"])
@@ -382,12 +386,15 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
             mock_func2._server_name = "server2"
             mock_func2._tool_name = "tool2"
+            mock_func2.__name__ = "server2__tool2"
             mock_func3 = Mock()
             mock_func3._server_name = "server3"
             mock_func3._tool_name = "tool3"
+            mock_func3.__name__ = "server3__tool3"
             mock_create.side_effect = [mock_func1, mock_func2, mock_func3]
 
             result = client.agent_tools(servers=["server1", "server2"])
@@ -417,6 +424,7 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_create.return_value = mock_func1
 
             result = client.agent_tools(servers=["nonexistent"])
@@ -446,6 +454,7 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_create.return_value = mock_func1
 
             result = client.agent_tools(servers=[])
@@ -476,7 +485,9 @@ class TestMcpdClient:
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
             mock_func1 = Mock()
+            mock_func1.__name__ = "server1__tool1"
             mock_func2 = Mock()
+            mock_func2.__name__ = "server2__tool2"
             mock_create.side_effect = [mock_func1, mock_func2]
 
             result = client.agent_tools()
@@ -506,6 +517,7 @@ class TestMcpdClient:
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
             mock_func = Mock()
+            mock_func.__name__ = "healthy_server__tool1"
             mock_create.return_value = mock_func
 
             result = client.agent_tools()
@@ -566,9 +578,11 @@ class TestMcpdClient:
             mock_func1 = Mock()
             mock_func1._server_name = "server1"
             mock_func1._tool_name = "tool1"
+            mock_func1.__name__ = "server1__tool1"
             mock_func3 = Mock()
             mock_func3._server_name = "server3"
             mock_func3._tool_name = "tool3"
+            mock_func3.__name__ = "server3__tool3"
             mock_create.side_effect = [mock_func1, mock_func3]
 
             # Request server1 and server2, but server2 is unhealthy.
@@ -1228,68 +1242,6 @@ class TestLogger:
         assert len(custom_logger.warnings) == 1
         assert "Skipping unhealthy server 'server2' with status 'timeout'" in custom_logger.warnings[0]
 
-    @patch.object(McpdClient, "servers")
-    @patch.object(McpdClient, "tools")
-    @patch.object(McpdClient, "server_health")
-    def test_agent_tools_logs_tool_fetch_error(self, mock_health, mock_tools, mock_servers, monkeypatch):
-        """Test that _agent_tools logs warning when tool fetch fails."""
-        monkeypatch.setenv("MCPD_LOG_LEVEL", "warn")
-
-        class CustomLogger:
-            def __init__(self):
-                self.warnings = []
-
-            def trace(self, msg: str, *args: object) -> None:
-                pass
-
-            def debug(self, msg: str, *args: object) -> None:
-                pass
-
-            def info(self, msg: str, *args: object) -> None:
-                pass
-
-            def warn(self, msg: str, *args: object) -> None:
-                self.warnings.append(msg % args)
-
-            def error(self, msg: str, *args: object) -> None:
-                pass
-
-        custom_logger = CustomLogger()
-        client = McpdClient(api_endpoint="http://localhost:8090", logger=custom_logger)
-
-        mock_servers.return_value = ["server1", "server2"]
-        mock_health.return_value = {
-            "server1": {"status": "ok"},
-            "server2": {"status": "ok"},
-        }
-
-        # server1 succeeds, server2 fails during tool fetch.
-        def tools_side_effect(server_name=None):
-            if server_name == "server1":
-                return [{"name": "tool1", "description": "Tool 1"}]
-            elif server_name == "server2":
-                raise McpdError("Connection failed")
-            return []
-
-        mock_tools.side_effect = tools_side_effect
-
-        with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
-            mock_func = Mock()
-            mock_func._server_name = "server1"
-            mock_func._tool_name = "tool1"
-            mock_create.return_value = mock_func
-
-            result = client.agent_tools()
-
-            # Should only return tool from server1.
-            assert len(result) == 1
-            assert result[0]._server_name == "server1"
-
-            # Should log warning for server2 tool fetch failure.
-            assert len(custom_logger.warnings) == 1
-            assert "Server 'server2' became unavailable or unhealthy during tool fetch" in custom_logger.warnings[0]
-            assert "Connection failed" in custom_logger.warnings[0]
-
 
 class TestAgentToolsIsolation:
     """One server's tool definitions must not affect another server's tools."""
@@ -1310,7 +1262,7 @@ class TestAgentToolsIsolation:
         mock_health.return_value = {"plain": {"status": "ok"}, "dictionary": {"status": "ok"}}
 
         with patch.object(client._function_builder, "create_function_from_schema") as mock_create:
-            mock_create.return_value = Mock(_server_name="plain", _tool_name="tool1")
+            mock_create.return_value = Mock(_server_name="plain", _tool_name="tool1", **{"__name__": "plain__tool1"})
 
             client.agent_tools(servers=["plain"])
 
@@ -1380,6 +1332,32 @@ class TestAgentToolsResilience:
         result = client.agent_tools()
 
         assert [func._tool_name for func in result] == ["good_tool"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_healthy_server_that_cannot_list_its_tools_stops_the_call(
+        self, mock_health, mock_tools, mock_servers, client
+    ):
+        mock_servers.return_value = ["broken", "working"]
+        mock_health.return_value = {"broken": {"status": "ok"}, "working": {"status": "ok"}}
+
+        def tools(server_name=None):
+            if server_name == "broken":
+                raise McpdError("The daemon could not reach the server")
+
+            return [
+                {
+                    "name": "good_tool",
+                    "description": "A usable tool",
+                    "inputSchema": {"type": "object", "properties": {}, "required": []},
+                }
+            ]
+
+        mock_tools.side_effect = tools
+
+        with pytest.raises(McpdError):
+            client.agent_tools()
 
     @pytest.mark.parametrize(
         "input_schema",
@@ -1584,3 +1562,144 @@ class TestAgentToolsCacheCoherence:
                 stack.enter_context(p)
 
             assert client.agent_tools()[0] is not client.agent_tools()[0]
+
+
+class TestAgentToolsAmbiguousNames:
+    """Two distinct tools must never reach an agent under one function name."""
+
+    @staticmethod
+    def _schema(name: str) -> dict:
+        return {
+            "name": name,
+            "description": "A test tool",
+            "inputSchema": {"type": "object", "properties": {}, "required": []},
+        }
+
+    @staticmethod
+    def _assert_one_function_name(client, *tools: tuple[str, str]) -> None:
+        """Assert the given tools share one generated name.
+
+        A test whose outcome holds whether or not the tools collide proves nothing
+        about the refusal, so it states the collision it relies on.
+        """
+        generated = {client._function_builder._function_name(server, tool) for server, tool in tools}
+
+        assert len(generated) == 1, f"these tools no longer share one function name: {sorted(generated)}"
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_two_tools_that_name_one_function_are_refused(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError) as excinfo:
+            client.agent_tools()
+
+        message = str(excinfo.value)
+        assert "user.profile" in message
+        assert "user_profile" in message
+        assert "acme__user_profile" in message
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_raw_tool_name_filter_resolves_the_clash(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+        self._assert_one_function_name(client, ("acme", "user.profile"), ("acme", "user_profile"))
+
+        result = client.agent_tools(tools=["user_profile"])
+
+        assert [func._tool_name for func in result] == ["user_profile"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_only_a_server_filter_resolves_a_clash_between_two_servers(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["2x", "_2x"]
+        mock_tools.side_effect = tools_side_effect({"2x": [self._schema("t")], "_2x": [self._schema("t")]})
+        mock_health.return_value = {"2x": {"status": "ok"}, "_2x": {"status": "ok"}}
+        self._assert_one_function_name(client, ("2x", "t"), ("_2x", "t"))
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools(tools=["t"])
+
+        assert [func._server_name for func in client.agent_tools(servers=["2x"])] == ["2x"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_server_filter_cannot_resolve_a_clash_on_one_server(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools(servers=["acme"])
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_server_that_lists_one_tool_twice_yields_one_function(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect({"acme": [self._schema("get_time"), self._schema("get_time")]})
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        result = client.agent_tools()
+
+        assert [func._tool_name for func in result] == ["get_time"]
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_a_second_call_served_from_the_cache_is_refused_too(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["acme"]
+        mock_tools.side_effect = tools_side_effect(
+            {"acme": [self._schema("user.profile"), self._schema("user_profile")]}
+        )
+        mock_health.return_value = {"acme": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools()
+
+        fetches_after_first_call = mock_tools.call_count
+
+        with pytest.raises(ToolBuildError):
+            client.agent_tools()
+
+        # No further fetch proves the cached schemas answered the second call.
+        assert mock_tools.call_count == fetches_after_first_call
+
+    @patch.object(McpdClient, "servers")
+    @patch.object(McpdClient, "tools")
+    @patch.object(McpdClient, "server_health")
+    def test_the_leading_character_guard_cannot_hide_a_clash(
+        self, mock_health, mock_tools, mock_servers, client, tools_side_effect
+    ):
+        mock_servers.return_value = ["2x", "_2x"]
+        mock_tools.side_effect = tools_side_effect({"2x": [self._schema("t")], "_2x": [self._schema("t")]})
+        mock_health.return_value = {"2x": {"status": "ok"}, "_2x": {"status": "ok"}}
+
+        with pytest.raises(ToolBuildError, match="_2x__t"):
+            client.agent_tools()

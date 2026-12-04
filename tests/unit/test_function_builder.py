@@ -19,15 +19,17 @@ class TestFunctionBuilder:
         assert function_builder._safe_name("test_func") == "test_func"
         assert function_builder._safe_name("TestFunc123") == "TestFunc123"
 
+    def test_safe_name_keeps_a_hyphen(self, function_builder):
+        assert function_builder._safe_name("test-func") == "test-func"
+
     def test_safe_name_special_chars(self, function_builder):
-        assert function_builder._safe_name("test-func") == "test_func"
         assert function_builder._safe_name("test.func") == "test_func"
+        assert function_builder._safe_name("test/func") == "test_func"
         assert function_builder._safe_name("test func") == "test_func"
         assert function_builder._safe_name("test@func#") == "test_func_"
 
-    def test_safe_name_leading_digit(self, function_builder):
-        assert function_builder._safe_name("123test") == "_123test"
-        assert function_builder._safe_name("9abc") == "_9abc"
+    def test_safe_name_leaves_the_leading_character_alone(self, function_builder):
+        assert function_builder._safe_name("123test") == "123test"
 
     def test_function_name(self, function_builder):
         result = function_builder._function_name("test_server", "test_tool")
@@ -35,7 +37,25 @@ class TestFunctionBuilder:
 
     def test_function_name_with_special_chars(self, function_builder):
         result = function_builder._function_name("test-server", "test.tool")
-        assert result == "test_server__test_tool"
+        assert result == "test-server__test_tool"
+
+    def test_function_name_tells_apart_hyphen_dot_and_underscore(self, function_builder):
+        names = {
+            function_builder._function_name("srv", tool) for tool in ("user-profile", "user.profile", "user_profile")
+        }
+
+        assert names == {"srv__user-profile", "srv__user_profile"}
+
+    def test_function_name_starts_with_a_letter_or_underscore(self, function_builder):
+        assert function_builder._function_name("123server", "tool") == "_123server__tool"
+        assert function_builder._function_name("-server", "tool") == "_-server__tool"
+        assert function_builder._function_name("server", "123tool") == "server__123tool"
+
+    def test_function_name_is_not_shortened_for_a_function_calling_api(self, function_builder):
+        # The MCP specification allows a tool name of up to 128 characters.
+        tool_name = "t" * 128
+
+        assert function_builder._function_name("server", tool_name) == f"server__{tool_name}"
 
     def test_create_function_from_schema_basic(self, function_builder):
         schema = {
@@ -149,6 +169,15 @@ class TestFunctionBuilder:
         assert func1._server_name == func2._server_name == "test_server"
         assert func1._tool_name == func2._tool_name == "test_tool"
 
+    def test_cache_tells_apart_pairs_whose_joined_names_match(self, function_builder):
+        shape = {"description": "A test tool", "inputSchema": {"type": "object", "properties": {}, "required": []}}
+
+        first = function_builder.create_function_from_schema({"name": "b__c", **shape}, "a")
+        second = function_builder.create_function_from_schema({"name": "c", **shape}, "a__b")
+
+        assert (first._server_name, first._tool_name) == ("a", "b__c")
+        assert (second._server_name, second._tool_name) == ("a__b", "c")
+
     def test_create_annotations_basic_types(self, function_builder):
         schema = {
             "inputSchema": {
@@ -245,7 +274,7 @@ class TestFunctionBuilder:
 
         assert function_builder.get_cached_functions()[0] is not function_builder.get_cached_functions()[0]
 
-    def test_tool_name_that_is_not_an_identifier_becomes_a_safe_function_name(self, function_builder):
+    def test_tool_name_that_is_not_an_identifier_keeps_its_hyphen(self, function_builder):
         schema = {
             "name": "test-tool",
             "description": "Test tool",
@@ -254,7 +283,7 @@ class TestFunctionBuilder:
 
         func = function_builder.create_function_from_schema(schema, "test-server")
 
-        assert func.__name__ == "test_server__test_tool"
+        assert func.__name__ == "test-server__test-tool"
 
     def test_function_has_server_name_attribute(self, function_builder):
         """Test that generated function has _server_name attribute."""
@@ -281,7 +310,7 @@ class TestFunctionBuilder:
         func = function_builder.create_function_from_schema(schema, "test-server")
 
         # Function name should be sanitized.
-        assert func.__name__ == "test_server__test_tool_v2"
+        assert func.__name__ == "test-server__test-tool_v2"
         # But metadata should have original names.
         assert func._server_name == "test-server"
         assert func._tool_name == "test-tool.v2"

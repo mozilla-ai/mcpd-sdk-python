@@ -29,6 +29,7 @@ from .exceptions import (
     ServerNotFoundError,
     ServerUnhealthyError,
     TimeoutError,
+    ToolBuildError,
     ToolExecutionError,
     ValidationError,
 )
@@ -482,10 +483,11 @@ class McpdClient:
             TimeoutError: If requests to the daemon time out.
             AuthenticationError: If API key authentication fails.
             ToolBuildError: If a tool function cannot be built for a reason its
-                      definition does not account for.
-            McpdError: If unable to retrieve server health status. Servers whose tool
-                      schemas cannot be retrieved are ignored, as is a tool definition
-                      that does not match its contract.
+                      definition does not account for, or if two distinct tools in the
+                      result produce one function name.
+            McpdError: If unable to retrieve server health status, or if a server
+                      reported as healthy then fails to list its tools. A tool
+                      definition that does not match its contract is ignored.
 
         Examples:
             >>> from any_agent import AnyAgent, AgentConfig
@@ -540,8 +542,11 @@ class McpdClient:
             self.clear_agent_tools_cache()
 
         all_tools = self._agent_tools(servers)
+        agent_functions = self._filter_agent_tools(all_tools, servers, tools)
 
-        return self._filter_agent_tools(all_tools, servers, tools)
+        self._reject_ambiguous_names(agent_functions)
+
+        return agent_functions
 
     def _agent_tools(self, servers: list[str] | None = None) -> list[_AgentFunction]:
         """Get or build agent tool functions for the requested healthy servers.
@@ -566,9 +571,12 @@ class McpdClient:
         NOTE: A tool definition is only ever read for a server named in `servers`,
         so one server's definitions cannot affect another server's tools.
 
+        NOTE: A server reported as healthy that then fails to list its tools stops the
+        call, because a caller cannot tell a shorter collection from a complete one.
+
         Note:
-            Servers whose tool schemas cannot be retrieved are ignored, as are tools
-            that cannot be built. When logging is enabled a warning is logged for each.
+            A tool that cannot be built is skipped. When logging is enabled a warning is
+            logged for it.
         """
         # Only an unfiltered call can be answered from the cache alone, because a filtered
         # call must re-read health to decide which of the named servers to include.
@@ -588,14 +596,7 @@ class McpdClient:
             if server_name in self._server_tool_schemas:
                 continue
 
-            try:
-                tool_schemas = self.tools(server_name=server_name)
-            except (ConnectionError, TimeoutError, AuthenticationError, ServerNotFoundError, McpdError) as e:
-                # These servers were reported as healthy, so failures for schemas would be unexpected.
-                self._logger.warn("Server '%s' became unavailable or unhealthy during tool fetch: %s", server_name, e)
-                continue
-
-            self._server_tool_schemas[server_name] = tool_schemas
+            self._server_tool_schemas[server_name] = self.tools(server_name=server_name)
 
         return self._build_tools(healthy_servers)
 
@@ -606,26 +607,41 @@ class McpdClient:
             server_names: Names of the servers whose tools to build.
 
         Returns:
-            A new callable per usable tool, in the order the servers are named.
+            A new callable per distinct usable tool, in the order the servers are named.
 
         Raises:
             ToolBuildError: If a tool function cannot be built for a reason its
                 definition does not account for.
+
+        NOTE: A server that lists one tool more than once yields one callable. Two
+        callables with one name can make a function-calling API reject the whole request.
 
         Note:
             A tool definition that does not match its contract is skipped. When logging
             is enabled a warning is logged for it.
         """
         tools: list[_AgentFunction] = []
+        built: set[tuple[str, str]] = set()
+
         for server_name in server_names:
             for schema in self._server_tool_schemas.get(server_name, []):
                 tool_name = schema.get("name") if isinstance(schema, dict) else None
                 try:
-                    tools.append(self._function_builder.create_function_from_schema(schema, server_name))
+                    func = self._function_builder.create_function_from_schema(schema, server_name)
                 except ValidationError as e:
                     # One rejected definition must not remove every other tool. Any other
                     # failure is not caused by the definition, so it is not skipped.
                     self._logger.warn("Skipping unusable tool %r on server '%s': %r", tool_name, server_name, e)
+                    continue
+
+                # The pair is read from the built function, because a definition that
+                # names itself with something other than text cannot be a key.
+                pair = (func._server_name, func._tool_name)
+                if pair in built:
+                    continue
+
+                built.add(pair)
+                tools.append(func)
 
         return tools
 
@@ -715,6 +731,36 @@ class McpdClient:
             result = [func for func in result if self._matches_tool_filter(func, tools)]
 
         return result
+
+    def _reject_ambiguous_names(self, functions: list[_AgentFunction]) -> None:
+        """Check that no two distinct tools in a result produce one function name.
+
+        Args:
+            functions: The generated functions about to be returned.
+
+        Raises:
+            ToolBuildError: If two distinct tools produce one function name.
+
+        NOTE: This runs on the filtered result, so a filter that selects one of two
+        ambiguous tools resolves the ambiguity.
+
+        NOTE: A server that lists one tool twice is tolerated, because both entries
+        name the same tool and the caller cannot correct the listing.
+        """
+        owners: dict[str, tuple[str, str]] = {}
+
+        for func in functions:
+            tool = (func._server_name, func._tool_name)
+            owner = owners.setdefault(func.__name__, tool)
+
+            if owner != tool:
+                raise ToolBuildError(
+                    f"Tool {owner[1]!r} on server {owner[0]!r} and tool {tool[1]!r} on server "
+                    f"{tool[0]!r} both produce the function name {func.__name__!r}. Filtering on "
+                    f"that function name selects both. Keep only one of the two: filter by raw tool "
+                    f"name where the tool names differ, or by server where the servers differ. One "
+                    f"of those always applies."
+                )
 
     def has_tool(self, server_name: str, tool_name: str) -> bool:
         """Check if a specific tool exists on a given server.
